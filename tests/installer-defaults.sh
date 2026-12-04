@@ -142,7 +142,7 @@ check "target pseudo filesystems are unmounted before genfstab" \
 check "the xpm backend finalizes the target before genfstab" \
     bash -c "grep -q 'depmod -a' '$INST' && grep -q 'mkinitcpio -P' '$INST'"
 check "the installer ships a first-boot generation script" \
-    bash -c "test -x '$SRC/airootfs/root/x-installer/firstboot-generation.sh' && grep -q 'x gen new --reason first-boot' '$SRC/airootfs/root/x-installer/firstboot-generation.sh'"
+    bash -c "test -x '$SRC/airootfs/root/x-installer/firstboot-generation.sh' && grep -q 'xgen new --reason first-boot' '$SRC/airootfs/root/x-installer/firstboot-generation.sh'"
 check "the installer ships and enables the first-boot service" \
     bash -c "test -f '$SRC/airootfs/root/x-installer/x-firstboot-generation.service' && grep -q 'ExecStart=/usr/local/lib/x/firstboot-generation' '$SRC/airootfs/root/x-installer/x-firstboot-generation.service' && grep -q 'x-firstboot-generation.service' '$INST'"
 check "e2e expects the post-first-boot generation" \
