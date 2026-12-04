@@ -1,0 +1,6 @@
+# Pinned precompiled packages bundled in the live installer payload.
+# Format: name repo tag asset sha256
+# The assets come from immutable GitHub releases; update this file deliberately.
+xpm equislinux/xpm v0.1.1 xpm-0.1.1-1-x86_64.pkg.tar.zst 05da0b2d255ccc0b83e3729af50aa973c05b83ca8416f0d70360f4a897215461
+xpm-aur equislinux/xpm-aur v0.1.4 xpm-aur-0.1.4-7-x86_64.pkg.tar.zst a59dd172061c7ad87a1a931d4a726d5af25780125bdd86dd175b9839d90729bf
+xgen equislinux/xgen v0.1.0 xgen-0.1.0-1-x86_64.pkg.tar.zst 2da3e6709a115b13e60422a63c84355e6c954ba0e63628301452dcad84cdfcce

@@ -31,6 +31,11 @@ if [[ -x ./tools/sync-x-kernels.sh ]]; then
   ./tools/sync-x-kernels.sh
 fi
 
+# 3.5) Fetch the pinned precompiled engine packages
+if [[ -x ./tools/fetch-iso-packages.sh ]]; then
+  ./tools/fetch-iso-packages.sh
+fi
+
 # 4) Verbose build with explicit paths
 sudo mkarchiso -C pacman.conf -v -w ./work -o ./out . 2>&1 | tee "$LOG"
 
