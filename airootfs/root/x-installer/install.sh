@@ -162,7 +162,13 @@ XPM_PSEUDO_MOUNTED=0
 xpm_write_config() {
     local file="$1" root="$2" cache="$3"
     local prefix="${root%/}"
-    local mirror="${X_XPM_ARCH_MIRROR:-https://geo.mirror.pkgbuild.com/\$repo/os/\$arch}"
+    local x_repo="${X_XPM_X_REPO:-https://equislinux.github.io/x-repo/repo/x86_64}"
+    local mirrors=(
+        "${X_XPM_ARCH_MIRROR:-https://geo.mirror.pkgbuild.com/\$repo/os/\$arch}"
+        "https://mirror.rackspace.com/archlinux/\$repo/os/\$arch"
+        "https://mirror.osbeck.com/archlinux/\$repo/os/\$arch"
+        "https://mirrors.kernel.org/archlinux/\$repo/os/\$arch"
+    )
     {
         printf '[options]\n'
         printf 'root_dir = "%s"\n' "$root"
@@ -176,17 +182,24 @@ xpm_write_config() {
         printf 'database_sig_level = "optional"\n'
         printf 'architecture = "x86_64"\n'
         printf 'color = false\n'
-        printf 'parallel_downloads = 5\n'
+        printf 'parallel_downloads = 15\n'
         printf '\n[[repo]]\n'
         printf 'name = "x"\n'
-        printf 'server = ["%s"]\n' "${X_XPM_X_REPO:-https://equislinux.github.io/x-repo/repo/x86_64}"
+        printf 'server = [\n'
+        printf '    "%s",\n' "$x_repo"
+        printf '    "%s",\n' "https://raw.githubusercontent.com/equislinux/x-repo/main/public/repo/x86_64"
+        printf ']\n'
         printf 'sig_level = "required"\n'
         printf 'database_sig_level = "required"\n'
-        local repo
+        local repo mirror
         for repo in core extra; do
             printf '\n[[repo]]\n'
             printf 'name = "%s"\n' "$repo"
-            printf 'server = ["%s"]\n' "$mirror"
+            printf 'server = [\n'
+            for mirror in "${mirrors[@]}"; do
+                printf '    "%s",\n' "$mirror"
+            done
+            printf ']\n'
             printf 'sig_level = "required"\n'
             printf 'database_sig_level = "optional"\n'
         done
