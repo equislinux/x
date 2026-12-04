@@ -12,8 +12,8 @@ Automates the full unattended path in QEMU:
      installer exit code; fails on known error markers.
   4. Powers the guest off cleanly via ACPI.
   5. Boots the installed disk, logs in on the serial console (ttyS0) and
-     asserts `x gen status` (running = install generation, default = the
-     first-boot generation) and `x gen verify` (live system matches the
+     asserts `xgen status` (running = install generation, default = the
+     first-boot generation) and `xgen verify` (live system matches the
      first-boot generation).
 
 Everything is local: this is the repeatable harness for the VM validation
@@ -443,6 +443,13 @@ class E2E:
         pattern = "|".join(re.escape(pkg) for pkg in pkgs)
         self.expect_ok(f"{self._installed_names_cmd()} | grep -Eq '^({pattern})$'")
 
+    def assert_xpm_installed_any(self, *pkgs: str) -> None:
+        """AUR payloads are always xpm-managed, including on the pacman backend."""
+        pattern = "|".join(re.escape(pkg) for pkg in pkgs)
+        self.expect_ok(
+            f"xpm query | awk '{{print $1}}' | grep -Eq '^({pattern})$'"
+        )
+
     def assert_not_installed(self, pkg: str) -> None:
         self.expect_ok(f"! ({self._installed_names_cmd()} | grep -qx {pkg})")
 
@@ -514,8 +521,8 @@ class E2E:
         log("checking base tools (xfetch/xtop)")
         self.expect_ok("command -v xfetch")
         self.expect_ok("command -v xtop")
-        self.assert_installed_any("xfetch-bin", "xfetch-git", "xfetch-core-bin")
-        self.assert_installed_any("xtop-git", "xtop-bin")
+        self.assert_xpm_installed_any("xfetch-bin", "xfetch-git", "xfetch-core-bin")
+        self.assert_xpm_installed_any("xtop-git", "xtop-bin")
         self.assert_installed("x-scripts")
         if self.args.backend == "xpm":
             log("checking the xpm backend (packages, boot files)")
@@ -631,25 +638,25 @@ class E2E:
         self.verify_esp_size()
         self.verify_payload()
 
-        self.console.send("sudo x gen status; echo E2E_STATUS\" \"_END\n")
+        self.console.send("sudo xgen status; echo E2E_STATUS\" \"_END\n")
         if self.console.expect_opt(r"[Pp]assword[^\n]*:", 10):
             self.console.send(f"{self.args.password}\n")
         _, seg = self.console.expect(r"E2E_STATUS _END", 90)
         if not re.search(r"running:\s+" + INSTALL_GENERATION, seg):
-            raise E2EError(f"x gen status does not show running={INSTALL_GENERATION}:\n{seg}")
+            raise E2EError(f"xgen status does not show running={INSTALL_GENERATION}:\n{seg}")
         if not re.search(r"default:\s+" + FIRST_BOOT_GENERATION, seg):
-            raise E2EError(f"x gen status does not show default={FIRST_BOOT_GENERATION}:\n{seg}")
+            raise E2EError(f"xgen status does not show default={FIRST_BOOT_GENERATION}:\n{seg}")
         log(f"status OK: running={INSTALL_GENERATION}, default={FIRST_BOOT_GENERATION}")
 
         # The first-boot generation is the default for the next boot, but the
         # current boot still runs the install generation. Verify the snapshot
         # that was just recorded from this live system.
-        self.console.send(f"sudo x gen verify {FIRST_BOOT_GENERATION}; echo E2E_VERIFY\" \"_END\n")
+        self.console.send(f"sudo xgen verify {FIRST_BOOT_GENERATION}; echo E2E_VERIFY\" \"_END\n")
         if self.console.expect_opt(r"[Pp]assword[^\n]*:", 10):
             self.console.send(f"{self.args.password}\n")
         _, seg = self.console.expect(r"E2E_VERIFY _END", 180)
         if f"live system matches generation {FIRST_BOOT_GENERATION}" not in seg:
-            raise E2EError(f"x gen verify did not report a clean match:\n{seg}")
+            raise E2EError(f"xgen verify did not report a clean match:\n{seg}")
         log(f"verify OK: live system matches generation {FIRST_BOOT_GENERATION}")
 
         # Regression: generations recorded by the package hooks must never
@@ -665,7 +672,7 @@ class E2E:
             if self.console.expect_opt(r"[Pp]assword[^\n]*:", 5):
                 self.console.send(f"{self.args.password}\n")
             self.console.expect(r"E2E_PKG _END", 300)
-        self.console.send("sudo x gen list | tail -3; echo E2E_GENLIST\" \"_END\n")
+        self.console.send("sudo xgen list | tail -3; echo E2E_GENLIST\" \"_END\n")
         _, seg_list = self.console.expect(r"E2E_GENLIST _END", 60)
         package_ids = re.findall(r"^(\d{4})\b", seg_list, re.M)
         if not any(int(generation) > int(FIRST_BOOT_GENERATION) for generation in package_ids):
@@ -713,12 +720,12 @@ class E2E:
                 f"generation {newest} reason is not {expected_reason}:\n{seg[-600:]}"
             )
         log(f"generation reason OK: {newest} recorded because {expected_reason}")
-        seg = self.sudo_expect("x gen status", "E2E_DEF1", 90)
+        seg = self.sudo_expect("xgen status", "E2E_DEF1", 90)
         if not re.search(r"default:\s+" + newest, seg):
             raise E2EError(f"the newest generation {newest} is not the default:\n{seg[-600:]}")
         log(f"newest generation {newest} is the default; rebooting to prove it")
         self.reboot_and_login()
-        seg = self.sudo_expect("x gen status", "E2E_DEF2", 90)
+        seg = self.sudo_expect("xgen status", "E2E_DEF2", 90)
         if not re.search(r"running:\s+" + newest, seg):
             raise E2EError(f"the reboot did not land on generation {newest}:\n{seg[-600:]}")
         if not re.search(r"default:\s+" + newest, seg):
@@ -739,7 +746,7 @@ class E2E:
                     raise E2EError(f"xpm install {pkg} failed:\n{seg[-800:]}")
             else:
                 self.sudo_expect(f"pacman -S --noconfirm {pkg}", f"E2E_PKG_{pkg}", 600)
-        seg_list = self.sudo_expect("x gen list", "E2E_GENLIST_ALL", 60)
+        seg_list = self.sudo_expect("xgen list", "E2E_GENLIST_ALL", 60)
         all_ids = sorted(set(re.findall(r"^(\d{4})\b", seg_list, re.M)), key=int)
         if len(all_ids) < 6:
             raise E2EError(f"expected at least 6 generations, got {all_ids}:\n{seg_list[-800:]}")
@@ -776,12 +783,12 @@ class E2E:
             )
         if not default_written:
             raise E2EError(f"the boot menu default is not generation {newest}:\n{seg[-800:]}")
-        seg = self.sudo_expect("x gen status", "E2E_DEF_MENU", 600)
+        seg = self.sudo_expect("xgen status", "E2E_DEF_MENU", 600)
         if not re.search(r"default:\s+" + newest, seg):
             raise E2EError(f"newest generation {newest} is not the default:\n{seg[-800:]}")
         log(f"boot menu OK: {menu_count} entries, newest {newest} is the default; rebooting")
         self.reboot_and_login()
-        seg = self.sudo_expect("x gen status", "E2E_DEF_MENU_BOOT", 600)
+        seg = self.sudo_expect("xgen status", "E2E_DEF_MENU_BOOT", 600)
         if not re.search(r"running:\s+" + newest, seg):
             raise E2EError(f"reboot landed on the wrong generation (expected {newest}):\n{seg[-800:]}")
         if not re.search(r"default:\s+" + newest, seg):
@@ -862,9 +869,9 @@ class E2E:
         # A frozen generation's /etc/fstab is intentionally patched to its own
         # subvol (xgen_patch_snapshot_fstab), so its /etc hash always differs
         # from the live tree; the package capture is the contract here.
-        seg = self.sudo_expect(f"x gen verify {gen2}", "E2E_MK_VERIFY", 240)
+        seg = self.sudo_expect(f"xgen verify {gen2}", "E2E_MK_VERIFY", 240)
         if not re.search(r"packages:\s*\n\s*\(match\)", seg):
-            raise E2EError(f"x gen verify reports package drift after removing linux-lts:\n{seg[-800:]}")
+            raise E2EError(f"xgen verify reports package drift after removing linux-lts:\n{seg[-800:]}")
         log("multikernel OK: install -> both entries + generation -> reboot -> remove")
 
     def run(self) -> int:

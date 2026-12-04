@@ -11,7 +11,7 @@ INSTALL_GEN="$STATE/generations/0001/manifest.json"
 
 [[ -f "$MARKER" ]] && exit 0
 [[ -f "$INSTALL_GEN" ]] || exit 0
-command -v x >/dev/null 2>&1 || exit 0
+command -v xgen >/dev/null 2>&1 || exit 0
 
 current="$(cat "$STATE/current" 2>/dev/null || true)"
 if [[ -n "$current" && "$current" != "0001" ]]; then
@@ -20,5 +20,5 @@ if [[ -n "$current" && "$current" != "0001" ]]; then
     exit 0
 fi
 
-x gen new --reason first-boot --label "first boot"
+xgen new --reason first-boot --label "first boot"
 touch "$MARKER"

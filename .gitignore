@@ -99,5 +99,14 @@ desktop.ini
 airootfs/root/x-installer/kernel-packages/
 airootfs/root/x-installer/kernel-packages/*
 
+# ── Payload local de prueba (no publicar) ───────
+/airootfs/usr/bin/xgen
+/airootfs/root/x-installer/packages/xgen-*.pkg.tar.zst
+/airootfs/root/x-installer/packages/xgen-*.pkg.tar.zst.sig
+/airootfs/root/x-installer/packages/xpm-*.pkg.tar.zst
+/airootfs/root/x-installer/packages/xpm-*.pkg.tar.zst.sig
+/airootfs/root/x-installer/packages/xpm-aur-*.pkg.tar.zst
+/airootfs/root/x-installer/packages/xpm-aur-*.pkg.tar.zst.sig
+
 # ────────────────────────────────────────────────
 # Fin del archivo

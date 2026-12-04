@@ -26,4 +26,5 @@ file_permissions=(
   ["/usr/local/bin/livecd-sound"]="0:0:755"
   ["/usr/local/bin/x-repo-key"]="0:0:755"
   ["/usr/local/bin/xinstall"]="0:0:755"
+  ["/usr/bin/xgen"]="0:0:755"
 )

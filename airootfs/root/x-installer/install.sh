@@ -9,6 +9,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/ui.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/network.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/early-xpm.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/kernel-signatures.sh"
 
 JSON="${X_INSTALL_JSON:-/tmp/x-install.json}"
 DRY="${X_DRY:-0}"
@@ -192,6 +193,11 @@ xpm_write_config() {
     } > "$file"
 }
 
+bundled_pkg() {
+    local name="$1"
+    ls /root/x-installer/packages/"$name"-*.pkg.tar.zst 2>/dev/null | head -1 || true
+}
+
 xpm_bind_pseudo() {
     mkdir -p "$MNT/dev" "$MNT/dev/pts" "$MNT/proc" "$MNT/sys" "$MNT/run"
     XPM_PSEUDO_MOUNTED=1
@@ -299,12 +305,7 @@ install_kernel_xpm() {
             echo "installer: local $KERNEL packages are missing from the ISO ($dir)" >&2
             exit 1
         fi
-        if [[ ! -f "$main.sig" || ! -f "$headers.sig" ]]; then
-            echo "installer: local $KERNEL signatures are missing from the ISO ($dir)" >&2
-            exit 1
-        fi
-        gpg --batch --homedir "$gpgdir" --verify "$main.sig" "$main" >/dev/null
-        gpg --batch --homedir "$gpgdir" --verify "$headers.sig" "$headers" >/dev/null
+        verify_bundled_kernel_signatures "$gpgdir" "$main" "$headers" || exit 1
         echo "== installing $KERNEL from the bundled ISO packages (xpm)"
         X_GEN_SKIP=1 "${XPM_NO_HOOKS[@]}" --scriptlets=skip --no-confirm install --needed \
             --assume-installed initramfs=1 "$main" "$headers"
@@ -325,16 +326,18 @@ install_local_x_kernel_pacman() {
         echo "installer: local $KERNEL packages are missing from the ISO ($dir)" >&2
         exit 1
     fi
+    verify_bundled_kernel_signatures "$MNT/etc/xpm/gnupg" "$main" "$headers" || exit 1
     echo "== installing $KERNEL from the bundled ISO packages (pacman)"
     # pacman -U loads the enabled repos. On the pacman path the target
     # mirrorlist has not been copied yet, so seed it from the live environment.
     if [[ -f /etc/pacman.d/mirrorlist ]]; then
         install -Dm644 /etc/pacman.d/mirrorlist "$MNT/etc/pacman.d/mirrorlist"
     fi
-    cp -f "$main" "$headers" "$MNT/root/"
+    cp -f -- "$main" "$main.sig" "$headers" "$headers.sig" "$MNT/root/"
     arch-chroot "$MNT" pacman -U --noconfirm \
         "/root/$(basename "$main")" "/root/$(basename "$headers")" >/dev/null
-    rm -f "$MNT/root/$(basename "$main")" "$MNT/root/$(basename "$headers")"
+    rm -f -- "$MNT/root/$(basename "$main")" "$MNT/root/$(basename "$main").sig" \
+        "$MNT/root/$(basename "$headers")" "$MNT/root/$(basename "$headers").sig"
     arch-chroot "$MNT" bash -c 'for m in /usr/lib/modules/*; do [ -d "$m" ] && depmod -a "$(basename "$m")"; done' || true
     arch-chroot "$MNT" mkinitcpio -P || true
 }
@@ -649,6 +652,18 @@ if [[ "$BACKEND" == "xpm" ]]; then
     echo "== xpm phase 4/4 (remaining packages)"
     X_GEN_SKIP=1 "${XPM[@]}" --scriptlets=auto --no-confirm install --needed $PKGS
 
+    echo "== bundled local xpm/xgen (xpm)"
+    for name in xpm xgen; do
+        pkg="$(bundled_pkg "$name")"
+        if [[ -n "$pkg" ]]; then
+            echo "== installing bundled $name (xpm)"
+            X_GEN_SKIP=1 "${XPM_NO_HOOKS[@]}" --scriptlets=skip --no-confirm install --needed "$pkg" \
+                || { echo "installer: failed to install bundled $name" >&2; exit 1; }
+        else
+            echo "warning: bundled $name package not found in the live" >&2
+        fi
+    done
+
     echo "== installing x-scripts (offline payload from the live; xpm)"
     XS_PKG="$(ls /root/x-installer/packages/x-scripts-*.pkg.tar.zst 2>/dev/null | head -1 || true)"
     if [[ -n "$XS_PKG" ]]; then
@@ -684,7 +699,7 @@ if [[ "$BACKEND" == "xpm" ]]; then
         rm -f "$TARGET_XPM_QUERY"
         exit 1
     fi
-    for pkg in xpm base mkinitcpio x-scripts; do
+    for pkg in xpm base mkinitcpio x-scripts xgen; do
         if ! awk -v want="$pkg" '$1 == want { found = 1 } END { exit !found }' "$TARGET_XPM_QUERY"; then
             echo "installer: xpm database is missing '$pkg' after the base install" >&2
             rm -f "$TARGET_XPM_QUERY"
@@ -723,6 +738,20 @@ else
     # PACMAN-BACKEND-BEGIN
     echo "== pacstrap (online; official repos + [x])"
     pacstrap "$MNT" $PKGS
+
+    echo "== bundled local xpm/xgen (pacman)"
+    for name in xpm xgen; do
+        pkg="$(bundled_pkg "$name")"
+        if [[ -n "$pkg" ]]; then
+            echo "== installing bundled $name (pacman)"
+            cp -f "$pkg" "$MNT/root/"
+            arch-chroot "$MNT" pacman -U --noconfirm "/root/$(basename "$pkg")" >/dev/null \
+                || { echo "installer: failed to install bundled $name" >&2; exit 1; }
+            rm -f "$MNT/root/$(basename "$pkg")"
+        else
+            echo "warning: bundled $name package not found in the live" >&2
+        fi
+    done
 
     # xpm-aur is also present on the pacman backend; give xpm a native
     # x/core/extra config and keyring so AUR tools do not fall back to a
@@ -840,7 +869,21 @@ fi
 AUR_XFETCH="${X_AUR_XFETCH:-xfetch-core-bin}"
 AUR_XTOP="${X_AUR_XTOP:-xtop-bin}"
 echo "== AUR tools ($AUR_XFETCH, $AUR_XTOP)"
-if [[ "$BACKEND" == "xpm" ]]; then
+XPM_AUR_PKG="$(bundled_pkg xpm-aur)"
+if [[ -n "$XPM_AUR_PKG" ]]; then
+    echo "== installing bundled xpm-aur"
+    cp -f "$XPM_AUR_PKG" "$MNT/root/"
+    if [[ "$BACKEND" == "xpm" ]]; then
+        arch-chroot "$MNT" xpm --no-alpm-hooks install --no-confirm --needed \
+            "/root/$(basename "$XPM_AUR_PKG")" >/dev/null 2>&1 \
+            || { echo "installer: failed to install bundled xpm-aur" >&2; exit 1; }
+    else
+        arch-chroot "$MNT" pacman -U --noconfirm "/root/$(basename "$XPM_AUR_PKG")" >/dev/null 2>&1 \
+            || { echo "installer: failed to install bundled xpm-aur" >&2; exit 1; }
+        arch-chroot "$MNT" xpm import-pacman --force >/dev/null 2>&1
+    fi
+    rm -f "$MNT/root/$(basename "$XPM_AUR_PKG")"
+elif [[ "$BACKEND" == "xpm" ]]; then
     arch-chroot "$MNT" xpm --no-alpm-hooks install --no-confirm --needed xpm-aur >/dev/null 2>&1
 else
     # xpm-aur is a normal [x] package; xpm is its runtime. Seed xpm's
@@ -1092,20 +1135,13 @@ ln -sfn /etc/systemd/system/x-firstboot-generation.service \
 
 installer_progress "Creating first generation"
 echo "== first generation"
-if arch-chroot "$MNT" test -x /usr/bin/x; then
-    if [[ "$BACKEND" == "xpm" ]]; then
-        arch-chroot "$MNT" env X_PKG_BACKEND=xpm X_GEN_CMDLINE="$CMDROOT" X_GEN_LIVE_SUBVOL=/@ \
-            X_GEN_SUBVOL_PREFIX=/@snapshots \
-            x gen new --reason install --label first \
-            || echo "warning: the first generation could not be created" >&2
-    else
-        arch-chroot "$MNT" env X_GEN_CMDLINE="$CMDROOT" X_GEN_LIVE_SUBVOL=/@ \
-            X_GEN_SUBVOL_PREFIX=/@snapshots \
-            x gen new --reason install --label first \
-            || echo "warning: the first generation could not be created" >&2
-    fi
+if arch-chroot "$MNT" test -x /usr/bin/xgen; then
+    arch-chroot "$MNT" env X_PKG_BACKEND="$BACKEND" X_GEN_CMDLINE="$CMDROOT" X_GEN_LIVE_SUBVOL=/@ \
+        X_GEN_SUBVOL_PREFIX=/@snapshots \
+        xgen new --reason install --label first \
+        || echo "warning: the first generation could not be created" >&2
 else
-    echo "warning: x CLI not found in the target; skipping the first generation" >&2
+    echo "warning: xgen not found in the target; skipping the first generation" >&2
 fi
 
 echo
